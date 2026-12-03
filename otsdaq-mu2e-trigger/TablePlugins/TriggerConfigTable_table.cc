@@ -61,49 +61,73 @@ void TriggerConfigTable::initPrereqsForARTDAQ(const ConfigurationManager* config
 	__COUTS__(50) << "initPrereqsForARTDAQ()" << __E__;
 	__COUTS__(51) << StringMacros::stackTrace() << __E__;
 
-	bool needToGenerate = false;
-	//lock for scope to check if need to generate in this thread
-	std::lock_guard<std::mutex> lock(prereqsGeneratedMutex_);
-	if(!prereqsGenerated_)
-		needToGenerate = true;
-
-	if(!needToGenerate)  //already generated in another call; nothing to do
 	{
-		__COUTS__(10) << "initPrereqsForARTDAQ() already generated!" << __E__;
-		return;  //done!
+		std::unique_lock<std::mutex> lock(prereqsGeneratedMutex_);
+
+		// another caller is already generating: wait for its result rather than
+		// holding the mutex ourselves (which would block every other config manager
+		// constructed in the meantime for the whole duration of the helper processes)
+		prereqsGeneratedCondition_.wait(
+		    lock, [this]() { return prereqsState_ != PrereqsState::Generating; });
+
+		if(prereqsState_ == PrereqsState::Generated)
+		{
+			__COUTS__(10) << "initPrereqsForARTDAQ() already generated!" << __E__;
+			return;  //done!
+		}
+
+		// claim the work; the mutex is released as soon as this scope ends
+		prereqsState_ = PrereqsState::Generating;
 	}
 
 	__COUTS__(10) << "initPrereqsForARTDAQ() generating!" << __E__;
 	__COUTS__(11) << StringMacros::stackTrace() << __E__;
 
-	//make directory just in case
-	mkdir((ARTDAQ_FCL_PATH).c_str(), 0755);
-
-	auto childrenMap = configManager->__SELF_NODE__.getChildren();
-	__COUTS__(10) << "children map size" << childrenMap.size() << __E__;
-
-	if(childrenMap.empty())
+	try
 	{
-		__SS__ << "There is no record in the table '"
-		       << configManager->__SELF_NODE__.getTableName()
-		       << "' - the first record is required to define the Trigger Menu document "
-		          "and tag!"
-		       << __E__;
-		__SS_THROW__;
+		//make directory just in case
+		mkdir((ARTDAQ_FCL_PATH).c_str(), 0755);
+
+		auto childrenMap = configManager->__SELF_NODE__.getChildren();
+		__COUTS__(10) << "children map size" << childrenMap.size() << __E__;
+
+		if(childrenMap.empty())
+		{
+			__SS__ << "There is no record in the table '"
+			       << configManager->__SELF_NODE__.getTableName()
+			       << "' - the first record is required to define the Trigger Menu "
+			          "document and tag!"
+			       << __E__;
+			__SS_THROW__;
+		}
+
+		auto& topLevelPair = childrenMap.at(0);
+		__COUTS__(10) << "Main table name '" << topLevelPair.first << "'" << __E__;
+
+		//now download from MONGO-Db the trigger table to be used
+		std::string triggerTableName =
+		    topLevelPair.second.getNode("TriggerDocName").getValue();  //" testTriggerDoc ";
+		std::string triggerTableVersion =
+		    topLevelPair.second.getNode("TriggerConfigTag").getValue();  //" 6 ";
+
+		generateTriggerEpilogs(triggerTableName, triggerTableVersion);
+	}
+	catch(...)
+	{
+		// release the claim so a later caller can retry, then rethrow
+		{
+			std::lock_guard<std::mutex> lock(prereqsGeneratedMutex_);
+			prereqsState_ = PrereqsState::NotGenerated;
+		}
+		prereqsGeneratedCondition_.notify_all();
+		throw;
 	}
 
-	auto& topLevelPair = childrenMap.at(0);
-	__COUTS__(10) << "Main table name '" << topLevelPair.first << "'" << __E__;
-
-	//now download from MONGO-Db the trigger table to be used
-	std::string triggerTableName =
-	    topLevelPair.second.getNode("TriggerDocName").getValue();  //" testTriggerDoc ";
-	std::string triggerTableVersion =
-	    topLevelPair.second.getNode("TriggerConfigTag").getValue();  //" 6 ";
-
-	generateTriggerEpilogs(triggerTableName, triggerTableVersion);
-
-	prereqsGenerated_ = true;
+	{
+		std::lock_guard<std::mutex> lock(prereqsGeneratedMutex_);
+		prereqsState_ = PrereqsState::Generated;
+	}
+	prereqsGeneratedCondition_.notify_all();
 }  //end initPrereqsForARTDAQ()
 
 //========================================================================================================================

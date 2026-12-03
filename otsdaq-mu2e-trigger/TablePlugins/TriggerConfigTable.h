@@ -1,6 +1,7 @@
 #ifndef _ots_TriggerConfigTable_h_
 #define _ots_TriggerConfigTable_h_
 
+#include <condition_variable>
 #include <fstream>  // std::fstream
 #include <iostream>
 #include <mutex>
@@ -32,8 +33,13 @@ private:
 											 const std::string& triggerTableVersion,
 											 const std::string& outputFileName);
 
-	std::mutex			prereqsGeneratedMutex_;
-	bool			 	prereqsGenerated_ = false;
+	// Generation runs mongo + python helper processes (seconds, occasionally much
+	// longer). The mutex is only held to read/change prereqsState_, never across
+	// that work; concurrent callers block on the condition variable instead.
+	enum class PrereqsState { NotGenerated, Generating, Generated };
+	std::mutex				prereqsGeneratedMutex_;
+	std::condition_variable	prereqsGeneratedCondition_;
+	PrereqsState			prereqsState_ = PrereqsState::NotGenerated;
 };
 // clang-format on
 }  // namespace ots
