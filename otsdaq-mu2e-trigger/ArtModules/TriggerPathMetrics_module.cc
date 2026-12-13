@@ -14,6 +14,12 @@
 // name contains processNameTag (default "EvB") are used, the others are
 // rejected. An empty processNameTag uses all products.
 //
+// Each TriggerResults product is counted once per event. In a data logger
+// the artdaq input merges the process histories of all event builders; when
+// they share one process name (e.g. all "EvB") getMany returns one handle
+// per event builder, all pointing to the same product, which would count
+// every path once per event builder.
+//
 // For each path <name> one metric "<metricPrefix>.<name>" is sent per
 // TriggerResults product with value 1 (accepted) or 0 (not accepted), in
 // Rate and Accumulate mode, giving the path rate (events/s) and the
@@ -39,6 +45,7 @@
 #include "art/Framework/Principal/Handle.h"
 #include "art/Framework/Principal/Provenance.h"
 #include "canvas/Persistency/Common/TriggerResults.h"
+#include "canvas/Persistency/Provenance/ProductID.h"
 #include "fhiclcpp/ParameterSet.h"
 #include "fhiclcpp/ParameterSetID.h"
 #include "fhiclcpp/ParameterSetRegistry.h"
@@ -48,6 +55,7 @@
 #include "artdaq/DAQdata/Globals.hh"
 
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -139,9 +147,9 @@ mu2e::TriggerPathMetrics::PathMenu const& mu2e::TriggerPathMetrics::pathMenu(
 	{
 		// entries are "bit:name"
 		auto const        delimiterPosition = pathEntry.find(':');
-		std::string const pathName          = delimiterPosition == std::string::npos
-		                                          ? pathEntry
-		                                          : pathEntry.substr(delimiterPosition + 1);
+		std::string const pathName = delimiterPosition == std::string::npos
+		                                 ? pathEntry
+		                                 : pathEntry.substr(delimiterPosition + 1);
 		menu.metricNames.push_back(metricPrefix_ + "." + pathName);
 
 		bool countsAsTrigger = true;
@@ -170,14 +178,17 @@ void mu2e::TriggerPathMetrics::analyze(art::Event const& event)
 
 	sendEventCount(metricPrefix_ + ".AllEvents", 1);
 
-	bool foundTriggerResults = false;
-	bool anyTriggerAccepted  = false;
+	bool                     foundTriggerResults = false;
+	bool                     anyTriggerAccepted  = false;
+	std::set<art::ProductID> countedProducts;  // duplicate handles, see header
 	for(auto const& triggerResultsHandle : event.getMany<art::TriggerResults>())
 	{
 		if(!triggerResultsHandle.isValid())
 			continue;
 		if(triggerResultsHandle.provenance()->processName().find(processNameTag_) ==
 		   std::string::npos)
+			continue;
+		if(!countedProducts.insert(triggerResultsHandle.id()).second)
 			continue;
 		foundTriggerResults = true;
 
