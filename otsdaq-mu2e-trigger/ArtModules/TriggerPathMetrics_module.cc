@@ -59,7 +59,7 @@
 #include <string>
 #include <vector>
 
-#include "trace.h"
+#include "TRACE/trace.h"
 #define TRACE_NAME "TriggerPathMetrics"
 
 namespace mu2e
