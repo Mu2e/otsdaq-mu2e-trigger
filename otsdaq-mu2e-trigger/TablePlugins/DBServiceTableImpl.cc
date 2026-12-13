@@ -2,8 +2,9 @@
 #include "otsdaq-mu2e-trigger/TablePlugins/DBServiceTable.h"
 #include "otsdaq/ConfigurationInterface/ConfigurationManager.h"
 
+#include <dirent.h>  //for opendir, readdir
 #include <stdio.h>
-#include <sys/stat.h>  //for mkdir
+#include <sys/stat.h>  //for mkdir, stat
 #include <fstream>     // std::fstream
 #include <iostream>
 #include <regex>
@@ -117,7 +118,8 @@ void DBServiceTable::createTriggerFcl(std::ostream&               outFile,
 
 	// Create textFile array with first_second.txt format
 	outFile << tabStr << "textFile : [";
-	bool first = true;
+	bool                  first = true;
+	std::set<std::string> listedTables;  // offline table names already in textFile
 	for(const auto& pair : childrenMap)
 	{
 		if(!first)
@@ -127,16 +129,45 @@ void DBServiceTable::createTriggerFcl(std::ostream&               outFile,
 
 		std::string cid = pair.second.getNode("CID").getValue<std::string>();
 		// Empty/default/online CID means it uses an online generated table (no _CID suffix).
+		// Such rows are no longer needed (online tables are found in DBSERVICE_ONLINE_PATH
+		// below) but are still honored so old configurations keep working.
 		bool includeCid =
 		    !cid.empty() &&
 		    !std::regex_match(
 		        cid, std::regex("(default|online)", std::regex_constants::icase));
+		if(!includeCid)
+			__COUT_WARN__ << "DBServiceCIDTable row '" << pair.first << "' has CID '"
+			              << cid
+			              << "': online generated tables no longer need a row in this "
+			                 "table and the row can be removed."
+			              << __E__;
 
 		outFile << "\"" << pair.first;
 		if(includeCid)
 			outFile << "_" << cid;
 		outFile << ".txt\"";
 		first = false;
+		listedTables.emplace(pair.first);
+	}
+
+	// Add the category 3 tables generated in the online by the subsystem table plugins
+	// (e.g. CalChannels, TrkStrawStatusShort), written as <name>.txt to DBSERVICE_ONLINE_PATH
+	// and found by DbService through MU2E_SEARCH_PATH. A table already listed with a CID
+	// above is skipped, so a CID row always takes precedence over the online copy.
+	for(const auto& onlineTable : getOnlineTableNames())
+	{
+		if(listedTables.count(onlineTable))
+		{
+			__COUT__ << "Online generated table '" << onlineTable
+			         << "' is skipped: it is already listed in the DBServiceCIDTable."
+			         << __E__;
+			continue;
+		}
+		if(!first)
+			outFile << ", ";
+		outFile << "\"" << onlineTable << ".txt\"";
+		first = false;
+		listedTables.emplace(onlineTable);
 	}
 	outFile << "]   # provide everything needed" << std::endl;
 
@@ -145,6 +176,58 @@ void DBServiceTable::createTriggerFcl(std::ostream&               outFile,
 	outFile << tabStr << "}" << std::endl;
 
 }  //end createTriggerFcl()
+
+//========================================================================================================================
+// getOnlineTableNames
+//	Returns the names (without .txt) of the online generated offline tables found in
+//	DBSERVICE_ONLINE_PATH, sorted so the generated fcl is stable.
+std::set<std::string> DBServiceTable::getOnlineTableNames(void)
+{
+	std::set<std::string> names;
+
+	const char* onlinePathEnv = getenv("DBSERVICE_ONLINE_PATH");
+	std::string onlinePath    = onlinePathEnv ? onlinePathEnv : "";
+	if(onlinePath.empty())
+	{
+		__COUT_WARN__ << "DBSERVICE_ONLINE_PATH is not set, so no online generated "
+		                 "tables are added to the DbService textFile list."
+		              << __E__;
+		return names;
+	}
+
+	DIR* dir = opendir(onlinePath.c_str());
+	if(!dir)
+	{
+		__COUT_WARN__ << "Could not open DBSERVICE_ONLINE_PATH '" << onlinePath
+		              << "', so no online generated tables are added to the DbService "
+		                 "textFile list."
+		              << __E__;
+		return names;
+	}
+
+	const std::string extension = ".txt";
+	struct dirent*    entry;
+	while((entry = readdir(dir)) != nullptr)
+	{
+		std::string fileName = entry->d_name;
+		if(fileName.size() <= extension.size() ||
+		   fileName.compare(
+		       fileName.size() - extension.size(), extension.size(), extension) != 0)
+			continue;
+
+		struct stat fileStat;
+		if(stat((onlinePath + "/" + fileName).c_str(), &fileStat) != 0 ||
+		   !S_ISREG(fileStat.st_mode))
+			continue;
+
+		names.emplace(fileName.substr(0, fileName.size() - extension.size()));
+	}
+	closedir(dir);
+
+	__COUT__ << "Found " << names.size() << " online generated tables in '" << onlinePath
+	         << "': " << StringMacros::setToString(names) << __E__;
+	return names;
+}  //end getOnlineTableNames()
 
 //========================================================================================================================
 std::string DBServiceTable::getFclValueForARTDAQ(
