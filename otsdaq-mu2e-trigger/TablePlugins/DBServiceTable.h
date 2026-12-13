@@ -3,6 +3,7 @@
 
 #include <fstream>  // std::fstream
 #include <iostream>
+#include <set>
 #include <string>
 #include "otsdaq/ConfigurationInterface/ConfigurationManager.h"
 #include "otsdaq/TableCore/TableBase.h"
@@ -24,6 +25,8 @@ class DBServiceTable : public TableBase
 	void 				createTriggerFcl				(std::ostream& fclFileOut, const ConfigurationManager* configManager) const;
 	std::string	     	getFclValueForARTDAQ			(const ConfigurationManager* configManager, const std::string& field = "") const override;
 	std::string         getStructureAsJSON		        (const ConfigurationManager* configManager) override;
+
+	static std::set<std::string> getOnlineTableNames	(void);  ///< names (no .txt) of the online generated tables in DBSERVICE_ONLINE_PATH
 };
 // clang-format on
 }  // namespace ots
