@@ -22,7 +22,7 @@
 #include <string>
 #include <vector>
 
-#include "trace.h"
+#include "TRACE/trace.h"
 #define TRACE_NAME "Mu2ePrescaler"
 
 namespace art
@@ -67,9 +67,7 @@ Mu2ePrescaler::Mu2ePrescaler(Parameters const& config, ProcessingFrame const&)
     , n_{config().prescaleFactor()}
     , offset_{config().prescaleOffset()}
     , min_frag_id_(-1)
-{
-	async<InEvent>();
-}
+{ async<InEvent>(); }
 
 bool Mu2ePrescaler::filter(Event& event, ProcessingFrame const&)
 {
