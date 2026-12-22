@@ -51,7 +51,7 @@
 #include <string>
 #include <vector>
 
-#include "trace.h"
+#include "TRACE/trace.h"
 #define TRACE_NAME "TriggerPathMetrics"
 
 namespace mu2e
@@ -139,9 +139,9 @@ mu2e::TriggerPathMetrics::PathMenu const& mu2e::TriggerPathMetrics::pathMenu(
 	{
 		// entries are "bit:name"
 		auto const        delimiterPosition = pathEntry.find(':');
-		std::string const pathName          = delimiterPosition == std::string::npos
-		                                          ? pathEntry
-		                                          : pathEntry.substr(delimiterPosition + 1);
+		std::string const pathName = delimiterPosition == std::string::npos
+		                                 ? pathEntry
+		                                 : pathEntry.substr(delimiterPosition + 1);
 		menu.metricNames.push_back(metricPrefix_ + "." + pathName);
 
 		bool countsAsTrigger = true;
